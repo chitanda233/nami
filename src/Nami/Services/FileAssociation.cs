@@ -108,10 +108,12 @@ public static class FileAssociation
             cmd.SetValue("", openCommand);
         }
 
-        // Per-extension "Open with" entries
+        // Per-extension default class (effective when no UserChoice lock exists) and "Open with" entries
         foreach (var ext in AllExtensions)
         {
-            using var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}\OpenWithProgids");
+            using var extKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}");
+            extKey.SetValue("", ProgId);
+            using var k = extKey.CreateSubKey("OpenWithProgids");
             k.SetValue(ProgId, Array.Empty<byte>(), RegistryValueKind.None);
         }
 
@@ -128,6 +130,11 @@ public static class FileAssociation
             reg?.DeleteValue(AppName, throwOnMissingValue: false);
         foreach (var ext in AllExtensions)
         {
+            using (var extKey = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}", writable: true))
+            {
+                if (extKey?.GetValue("") as string == ProgId)
+                    extKey.DeleteValue("", throwOnMissingValue: false);
+            }
             using var k = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}\OpenWithProgids", writable: true);
             k?.DeleteValue(ProgId, throwOnMissingValue: false);
         }
