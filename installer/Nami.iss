@@ -56,6 +56,7 @@ ChangesAssociations=yes
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -71,6 +72,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [CustomMessages]
 english.SetDefault=Choose %1 as the default player in Windows Settings
 japanese.SetDefault=Windows の設定で %1 を既定のプレイヤーに選ぶ
+chinesesimplified.SetDefault=在 Windows 设置中将 %1 设为默认播放器
 
 [Run]
 ; Registers HKCU file associations / namiplayer:// (the app exits right away for this switch).

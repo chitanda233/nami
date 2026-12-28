@@ -21,34 +21,34 @@ public sealed partial class InspectorDialog : ContentDialog
 
     private static readonly (string label, string prop, bool osd)[] Props =
     [
-        (L.T("File"), "path", false),
-        (L.T("Title"), "media-title", false),
-        (L.T("Container"), "file-format", false),
-        (L.T("Size"), "file-size", true),
-        (L.T("Duration"), "duration", true),
-        (L.T("Chapter count"), "chapter-list/count", false),
+        ("File", "path", false),
+        ("Title", "media-title", false),
+        ("Container", "file-format", false),
+        ("Size", "file-size", true),
+        ("Duration", "duration", true),
+        ("Chapter count", "chapter-list/count", false),
         ("", "", false),
-        (L.T("Video codec"), "video-codec", false),
-        (L.T("Resolution"), "video-params/w", false),
-        (L.T("Display resolution"), "video-params/dw", false),
-        (L.T("Pixel format"), "video-params/pixelformat", false),
-        (L.T("Primaries / transfer"), "video-params/primaries", false),
-        (L.T("Color matrix"), "video-params/colormatrix", false),
-        (L.T("Frame rate"), "container-fps", false),
-        (L.T("Measured frame rate"), "estimated-vf-fps", false),
-        (L.T("Video bitrate"), "video-bitrate", true),
-        (L.T("Hardware decoding"), "hwdec-current", false),
+        ("Video codec", "video-codec", false),
+        ("Resolution", "video-params/w", false),
+        ("Display resolution", "video-params/dw", false),
+        ("Pixel format", "video-params/pixelformat", false),
+        ("Primaries / transfer", "video-params/primaries", false),
+        ("Color matrix", "video-params/colormatrix", false),
+        ("Frame rate", "container-fps", false),
+        ("Measured frame rate", "estimated-vf-fps", false),
+        ("Video bitrate", "video-bitrate", true),
+        ("Hardware decoding", "hwdec-current", false),
         ("", "", false),
-        (L.T("Audio codec"), "audio-codec", false),
-        (L.T("Sample rate"), "audio-params/samplerate", false),
-        (L.T("Channels"), "audio-params/channels", false),
-        (L.T("Audio format"), "audio-params/format", false),
-        (L.T("Audio bitrate"), "audio-bitrate", true),
-        (L.T("Output device"), "audio-device", false),
+        ("Audio codec", "audio-codec", false),
+        ("Sample rate", "audio-params/samplerate", false),
+        ("Channels", "audio-params/channels", false),
+        ("Audio format", "audio-params/format", false),
+        ("Audio bitrate", "audio-bitrate", true),
+        ("Output device", "audio-device", false),
         ("", "", false),
-        (L.T("Cache"), "demuxer-cache-duration", true),
-        (L.T("Dropped frames"), "frame-drop-count", false),
-        (L.T("A/V sync offset"), "avsync", false),
+        ("Cache", "demuxer-cache-duration", true),
+        ("Dropped frames", "frame-drop-count", false),
+        ("A/V sync offset", "avsync", false),
     ];
 
     private readonly PlayerViewModel _vm;
@@ -84,7 +84,7 @@ public sealed partial class InspectorDialog : ContentDialog
             {
                 string? h = p.GetString("video-params/dh");
                 string? a = p.GetString("video-params/aspect");
-                v = v is null ? null : $"{v} × {h}" + (a is null ? "" : $"  (aspect {double.Parse(a, System.Globalization.CultureInfo.InvariantCulture):0.###})");
+                v = v is null ? null : $"{v} × {h}" + (a is null ? "" : L.F("  (aspect {0:0.###})", double.Parse(a, System.Globalization.CultureInfo.InvariantCulture)));
             }
             else if (prop == "video-params/primaries")
             {
@@ -92,7 +92,7 @@ public sealed partial class InspectorDialog : ContentDialog
                 v = v is null ? null : $"{v} / {g}";
             }
             if (string.IsNullOrEmpty(v)) continue;
-            values.Add(new InspectorRow(label, v));
+            values.Add(new InspectorRow(L.T(label), v));
         }
 
         // metadata tags

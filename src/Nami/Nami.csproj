@@ -29,7 +29,7 @@
     <PublishAot Condition="'$(Configuration)' != 'Debug'">true</PublishAot>
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <SatelliteResourceLanguages>en;ja</SatelliteResourceLanguages>
+    <SatelliteResourceLanguages>en;ja;zh-Hans;zh-CN</SatelliteResourceLanguages>
     <DisableRuntimeMarshalling>false</DisableRuntimeMarshalling>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>

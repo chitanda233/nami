@@ -72,12 +72,12 @@ public static class YtDlp
 
     public static readonly (string label, string value)[] Formats =
     [
-        (L.T("Best quality"), "bestvideo+bestaudio/best"),
-        (L.T("Up to 2160p (4K)"), "bestvideo[height<=?2160]+bestaudio/best"),
-        (L.T("Up to 1440p"), "bestvideo[height<=?1440]+bestaudio/best"),
-        (L.T("Up to 1080p"), "bestvideo[height<=?1080]+bestaudio/best"),
-        (L.T("Up to 720p"), "bestvideo[height<=?720]+bestaudio/best"),
-        (L.T("Up to 480p"), "bestvideo[height<=?480]+bestaudio/best"),
-        (L.T("Audio only"), "bestaudio/best"),
+        ("Best quality", "bestvideo+bestaudio/best"),
+        ("Up to 2160p (4K)", "bestvideo[height<=?2160]+bestaudio/best"),
+        ("Up to 1440p", "bestvideo[height<=?1440]+bestaudio/best"),
+        ("Up to 1080p", "bestvideo[height<=?1080]+bestaudio/best"),
+        ("Up to 720p", "bestvideo[height<=?720]+bestaudio/best"),
+        ("Up to 480p", "bestvideo[height<=?480]+bestaudio/best"),
+        ("Audio only", "bestaudio/best"),
     ];
 }

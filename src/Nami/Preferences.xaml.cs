@@ -43,7 +43,7 @@ public sealed partial class Preferences : Window
         SubBorderStyleCombo.ItemsSource = new List<object> {L.T("Outline and shadow"), L.T("Opaque box"), L.T("Background box")};
         SubAssOverrideCombo.ItemsSource = new List<object> {L.T("Use the styles from the subtitle file"), L.T("Override with these settings (yes)"), L.T("Match size only (scale)"), L.T("Force override (force)"), L.T("Strip styling (strip)")};
         var s = _vm.Services.Settings;
-        LanguageCombo.ItemsSource = L.Available.Select(a => (object)a.name).ToList();
+        LanguageCombo.ItemsSource = L.Available.Select(a => (object)L.T(a.name)).ToList();
         int li = Array.FindIndex(L.Available, a => a.code == s.Language);
         LanguageCombo.SelectedIndex = li < 0 ? 0 : li;
         OsdSwitch.IsOn = s.Osd.Enabled;
@@ -76,7 +76,7 @@ public sealed partial class Preferences : Window
         UpdateAssocStatus();
         LoadSubtitleStyle(s.Subtitles);
         SubLanguagesBox.Text = s.SubtitleLanguages;
-        YtdlFormatCombo.ItemsSource = YtDlp.Formats.Select(f => (object)f.label).ToList();
+        YtdlFormatCombo.ItemsSource = YtDlp.Formats.Select(f => (object)L.T(f.label)).ToList();
         int fi = Array.FindIndex(YtDlp.Formats, f => f.value == s.YtdlFormat);
         YtdlFormatCombo.SelectedIndex = fi < 0 ? 3 : fi;
         _ = RefreshYtDlpStatusAsync();
