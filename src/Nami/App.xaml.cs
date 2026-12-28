@@ -76,16 +76,25 @@ public partial class App : Application
     /// <summary>Another instance was started (e.g. from Explorer) and redirected to us.</summary>
     private void OnRedirectedActivation(object? sender, AppActivationArguments e)
     {
-        string? cmdline = (e.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments;
-        if (string.IsNullOrWhiteSpace(cmdline)) return;
-        var argv = CommandLine.Split(cmdline);
-        // The redirected command line includes the executable as argv[0].
-        if (argv.Count > 0 && argv[0].EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            argv.RemoveAt(0);
+        List<string> argv;
+        if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launchArgs && !string.IsNullOrWhiteSpace(launchArgs.Arguments))
+        {
+            argv = CommandLine.Split(launchArgs.Arguments);
+            // The redirected command line includes the executable as argv[0].
+            if (argv.Count > 0 && argv[0].EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                argv.RemoveAt(0);
+        }
+        else if (e.Data is Windows.ApplicationModel.Activation.IFileActivatedEventArgs fileArgs && fileArgs.Files.Count > 0)
+        {
+            argv = fileArgs.Files.Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        }
+        else
+        {
+            return;
+        }
+        if (argv.Count == 0) return;
 
-        var target = _services.Windows.Active ?? _services.Windows.All.LastOrDefault();
-        var dispatcher = target?.DispatcherQueue;
-        if (dispatcher is null) return;
+        var dispatcher = _services.Windows.UiDispatcher;
         dispatcher.TryEnqueue(() =>
         {
             // IINA-style: a file opened while another one is playing gets its own window; an idle

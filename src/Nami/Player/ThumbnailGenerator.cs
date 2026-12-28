@@ -49,10 +49,13 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
     public const int ThumbWidth = 240;
     public const int DefaultCount = 100;
 
+    private sealed class CallbackState(ManualResetEventSlim ev)
+    {
+        public readonly ManualResetEventSlim Event = ev;
+    }
+
     private Thread? _thread;
     private CancellationTokenSource? _cts;
-    private readonly ManualResetEventSlim _frameEvent = new(false);
-    private GCHandle _self;
 
     public ThumbnailSet? Current { get; private set; }
     public event Action<ThumbnailSet>? Progress;
@@ -65,37 +68,43 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         int h = Math.Max(2, (int)Math.Round(ThumbWidth / aspect / 2) * 2);
         var set = new ThumbnailSet(path, duration, ThumbWidth, h, count);
         Current = set;
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
-        _thread = new Thread(() => Run(set, ct)) { IsBackground = true, Name = "thumbnails", Priority = ThreadPriority.BelowNormal };
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        var ct = cts.Token;
+        _thread = new Thread(() => Run(set, cts, ct)) { IsBackground = true, Name = "thumbnails", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
 
     public void Stop()
     {
-        _cts?.Cancel();
-        _thread?.Join(TimeSpan.FromSeconds(3));
-        _thread = null;
+        var cts = _cts;
         _cts = null;
+        _thread = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { }
+        }
     }
 
-    public void Dispose()
-    {
-        Stop();
-        if (_self.IsAllocated) _self.Free();
-    }
+    public void Dispose() => Stop();
 
     [UnmanagedCallersOnly]
     private static void OnUpdate(void* ctx)
     {
-        if (GCHandle.FromIntPtr((nint)ctx).Target is ThumbnailGenerator self) self._frameEvent.Set();
+        if (GCHandle.FromIntPtr((nint)ctx).Target is CallbackState state)
+        {
+            try { state.Event.Set(); } catch { }
+        }
     }
 
-    private void Run(ThumbnailSet set, CancellationToken ct)
+    private void Run(ThumbnailSet set, CancellationTokenSource cts, CancellationToken ct)
     {
         nint mpv = LibMpv.mpv_create();
-        if (mpv == 0) return;
+        if (mpv == 0) { cts.Dispose(); return; }
         nint render = 0;
+        using var frameEvent = new ManualResetEventSlim(false);
+        using var cancelReg = ct.Register(() => { try { frameEvent.Set(); } catch { } });
+        var stateHandle = GCHandle.Alloc(new CallbackState(frameEvent));
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -123,8 +132,7 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
                 nint rc;
                 if (LibMpv.mpv_render_context_create(&rc, mpv, createParams) < 0) { App.Log("thumbnails: render context failed"); return; }
                 render = rc;
-                if (!_self.IsAllocated) _self = GCHandle.Alloc(this, GCHandleType.Weak);
-                LibMpv.mpv_render_context_set_update_callback(render, &OnUpdate, (void*)GCHandle.ToIntPtr(_self));
+                LibMpv.mpv_render_context_set_update_callback(render, &OnUpdate, (void*)GCHandle.ToIntPtr(stateHandle));
 
                 // load the file
                 Command(mpv, "loadfile", set.Path);
@@ -141,12 +149,12 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
                 for (int i = 0; i < set.Count && !ct.IsCancellationRequested; i++)
                 {
                     double t = set.Duration * (i + 0.5) / set.Count;
-                    _frameEvent.Reset();
+                    frameEvent.Reset();
                     Command(mpv, "seek", t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture), "absolute+exact");
                     if (!WaitFor(mpv, MpvEventId.PlaybackRestart, TimeSpan.FromSeconds(5), ct)) continue;
-                    if (!_frameEvent.Wait(TimeSpan.FromSeconds(2), ct)) continue;
+                    if (!frameEvent.Wait(TimeSpan.FromSeconds(2), ct)) continue;
                     ulong flags = LibMpv.mpv_render_context_update(render);
-                    if ((flags & 1) == 0 && !_frameEvent.Wait(500, ct)) continue;
+                    if ((flags & 1) == 0 && !frameEvent.Wait(500, ct)) continue;
                     if (LibMpv.mpv_render_context_render(render, renderParams) < 0) continue;
                     set.Set(i, (byte[])buffer.Clone());
                     Progress?.Invoke(set);
@@ -158,8 +166,14 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         finally
         {
             App.Log($"thumbnails: {set.Ready}/{set.Count} frames in {sw.ElapsedMilliseconds} ms ({set.Width}x{set.Height})");
-            if (render != 0) LibMpv.mpv_render_context_free(render);
+            if (render != 0)
+            {
+                LibMpv.mpv_render_context_set_update_callback(render, null, null);
+                LibMpv.mpv_render_context_free(render);
+            }
+            if (stateHandle.IsAllocated) stateHandle.Free();
             LibMpv.mpv_terminate_destroy(mpv);
+            cts.Dispose();
         }
     }
 

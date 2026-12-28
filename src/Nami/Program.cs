@@ -56,6 +56,12 @@ public static class Program
     /// </summary>
     private static unsafe bool RedirectActivation(AppInstance target, AppActivationArguments args)
     {
+        try
+        {
+            if (target.ProcessId != 0) PInvoke.AllowSetForegroundWindow(target.ProcessId);
+        }
+        catch { }
+
         using var done = PInvoke.CreateEvent((Windows.Win32.Security.SECURITY_ATTRIBUTES?)null, true, false, (string?)null);
         bool ok = false;
         var op = target.RedirectActivationToAsync(args);
@@ -63,7 +69,7 @@ public static class Program
 
         HANDLE h = (HANDLE)done.DangerousGetHandle();
         uint index;
-        var hr = PInvoke.CoWaitForMultipleObjects(0 /* CWMO_DEFAULT */, 10_000, new ReadOnlySpan<HANDLE>(&h, 1), out index);
+        var hr = PInvoke.CoWaitForMultipleObjects(0 /* CWMO_DEFAULT */, 1_500, new ReadOnlySpan<HANDLE>(&h, 1), out index);
         if (hr.Failed || !ok)
         {
             try { File.AppendAllText(App.LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] redirect to running instance failed (hr=0x{(uint)hr.Value:X8}, ok={ok}); starting standalone{Environment.NewLine}"); } catch { }

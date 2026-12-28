@@ -543,8 +543,14 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
-        if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
+        var hwnd = (Windows.Win32.Foundation.HWND)Hwnd;
+        if (_presenter.State == OverlappedPresenterState.Minimized || Windows.Win32.PInvoke.IsIconic(hwnd))
+        {
+            _presenter.Restore();
+            Windows.Win32.PInvoke.ShowWindow(hwnd, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_RESTORE);
+        }
         Activate();
+        Windows.Win32.PInvoke.SetForegroundWindow(hwnd);
     }
 
     public Task ShowPreferencesAsync(string? section = null)

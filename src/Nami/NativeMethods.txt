@@ -104,3 +104,8 @@ SET_WINDOW_POS_FLAGS
 MonitorFromRect
 MONITORINFO
 SetWindowPos
+AllowSetForegroundWindow
+SetForegroundWindow
+ShowWindow
+SHOW_WINDOW_CMD
+IsIconic

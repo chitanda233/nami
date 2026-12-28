@@ -193,6 +193,7 @@ public sealed partial class VideoView : SwapChainPanel
             SwapChainPanelInterop.SetSwapChain(this, 0);
             _swapChain = 0;
         }
+        Vm?.Thumbnails.Stop();
         _player?.Dispose();
         _player = null;
     }

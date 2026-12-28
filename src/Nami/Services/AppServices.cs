@@ -31,6 +31,8 @@ public sealed class WindowManager
     private readonly AppServices _services;
     private readonly List<MainWindow> _windows = [];
 
+    public Microsoft.UI.Dispatching.DispatcherQueue UiDispatcher { get; } = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+
     public WindowManager(AppServices services) => _services = services;
 
     /// <summary>All open windows, in creation order.</summary>
@@ -51,10 +53,21 @@ public sealed class WindowManager
         };
         window.Closed += (_, _) =>
         {
+            window.Vm.Thumbnails.Stop();
             // An owned preferences window is destroyed with its owner; close it cleanly first.
             if (_preferences?.Owner == window) { try { _preferences.Close(); } catch { } _preferences = null; }
             _windows.Remove(window);
             if (Active == window) Active = _windows.LastOrDefault();
+            if (_windows.Count == 0)
+            {
+                // Release the single-instance key immediately so a subsequent double-click in Explorer
+                // starts a fresh process right away instead of waiting up to 10s on a dying instance.
+                try { Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().UnregisterKey(); } catch { }
+                UiDispatcher.TryEnqueue(() =>
+                {
+                    if (_windows.Count == 0) Microsoft.UI.Xaml.Application.Current.Exit();
+                });
+            }
         };
         window.Activate();
         return window;
