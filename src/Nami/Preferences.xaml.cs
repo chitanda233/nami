@@ -43,7 +43,7 @@ public sealed partial class Preferences : Window
         SubBorderStyleCombo.ItemsSource = new List<object> {L.T("Outline and shadow"), L.T("Opaque box"), L.T("Background box")};
         SubAssOverrideCombo.ItemsSource = new List<object> {L.T("Use the styles from the subtitle file"), L.T("Override with these settings (yes)"), L.T("Match size only (scale)"), L.T("Force override (force)"), L.T("Strip styling (strip)")};
         var s = _vm.Services.Settings;
-        LanguageCombo.ItemsSource = L.Available.Select(a => (object)L.T(a.name)).ToList();
+        LanguageCombo.ItemsSource = L.Available.Select(a => (object)(a.code == "auto" ? L.T(a.name) : a.name)).ToList();
         int li = Array.FindIndex(L.Available, a => a.code == s.Language);
         LanguageCombo.SelectedIndex = li < 0 ? 0 : li;
         OsdSwitch.IsOn = s.Osd.Enabled;

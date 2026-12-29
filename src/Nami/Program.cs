@@ -9,7 +9,7 @@ namespace Nami;
 public static class Program
 {
     // NAMI_INSTANCE=<name> runs a separate instance (own single-instance key); for development.
-    private static readonly string InstanceKey =
+    internal static readonly string InstanceKey =
         Environment.GetEnvironmentVariable("NAMI_INSTANCE") is { Length: > 0 } k ? "nami-" + k : "nami-main";
 
     /// <summary>Milliseconds since the process started (for startup timing logs).</summary>
@@ -69,7 +69,7 @@ public static class Program
 
         HANDLE h = (HANDLE)done.DangerousGetHandle();
         uint index;
-        var hr = PInvoke.CoWaitForMultipleObjects(0 /* CWMO_DEFAULT */, 1_500, new ReadOnlySpan<HANDLE>(&h, 1), out index);
+        var hr = PInvoke.CoWaitForMultipleObjects(0 /* CWMO_DEFAULT */, 3_500, new ReadOnlySpan<HANDLE>(&h, 1), out index);
         if (hr.Failed || !ok)
         {
             try { File.AppendAllText(App.LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] redirect to running instance failed (hr=0x{(uint)hr.Value:X8}, ok={ok}); starting standalone{Environment.NewLine}"); } catch { }

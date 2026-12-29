@@ -54,7 +54,10 @@ public sealed class AppSettings
     public bool ResumePlayback { get; set; } = true;
     public bool AutoLoadFolder { get; set; } = true;
     public bool KeepHistory { get; set; } = true;
-    public string SubtitleLanguages { get; set; } = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-cn,zh-tw,en" : "ja,en";
+    public string SubtitleLanguages { get; set; } = DefaultSubtitleLanguages();
+
+    private static string DefaultSubtitleLanguages()
+        => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-cn,zh-tw,en" : "ja,en";
     public bool SeekThumbnails { get; set; } = true;
     public string YtdlFormat { get; set; } = "bestvideo[height<=?1080]+bestaudio/best";
     public OscLayout OscLayout { get; set; } = OscLayout.Floating;
@@ -90,7 +93,12 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new();
+            {
+                var loaded = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new();
+                if (loaded.Language is "zh-CN" or "zh-Hans" or "zh" && loaded.SubtitleLanguages == "ja,en")
+                    loaded.SubtitleLanguages = "zh-cn,zh-tw,en";
+                return loaded;
+            }
         }
         catch (Exception ex)
         {

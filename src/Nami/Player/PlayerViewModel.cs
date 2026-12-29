@@ -262,7 +262,12 @@ public sealed partial class PlayerViewModel : ObservableObject
     private void StartThumbnails()
     {
         if (!Services.Settings.SeekThumbnails) { Thumbnails.Stop(); _thumbPath = null; return; }
-        if (FilePath is null || FilePath == _thumbPath || !VideoSize.IsValid || Duration <= 0) return;
+        if (FilePath is null || !VideoSize.IsValid || Duration <= 0)
+        {
+            if (_thumbPath is not null) { Thumbnails.Stop(); _thumbPath = null; }
+            return;
+        }
+        if (FilePath == _thumbPath) return;
         _thumbPath = FilePath;
         Thumbnails.Start(FilePath, Duration, VideoSize.Aspect);
     }

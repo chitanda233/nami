@@ -125,6 +125,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <ComboBox x:Name="SubFontCombo" Grid.Row="0" Grid.Column="0" Header="{l:Tr Text='Font'}" HorizontalAlignment="Stretch" />
                             <Slider x:Name="SubSizeSlider" Grid.Row="0" Grid.Column="1" Header="{l:Tr Text='Size'}" Minimum="16" Maximum="100" StepFrequency="1" />
@@ -133,7 +134,7 @@
                                 <CheckBox x:Name="SubItalicCheck" Content="{l:Tr Text='Italic'}" />
                             </StackPanel>
                             <ComboBox x:Name="SubBorderStyleCombo" Grid.Row="1" Grid.Column="1" Header="{l:Tr Text='Border style'}" HorizontalAlignment="Stretch" />
-                            <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+                            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
                                 <Button x:Name="SubColorButton" Click="SubColor_Click" Tag="text" Padding="10,6">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Border x:Name="SubColorSwatch" Width="14" Height="14" CornerRadius="3" BorderThickness="1" BorderBrush="#66FFFFFF" VerticalAlignment="Center" />
@@ -153,10 +154,10 @@
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <Slider x:Name="SubOutlineSlider" Grid.Row="2" Grid.Column="1" Header="{l:Tr Text='Outline width'}" Minimum="0" Maximum="10" StepFrequency="0.5" />
-                            <Slider x:Name="SubShadowSlider" Grid.Row="3" Grid.Column="0" Header="{l:Tr Text='Shadow offset'}" Minimum="0" Maximum="10" StepFrequency="0.5" />
-                            <ComboBox x:Name="SubCodepageCombo" Grid.Row="3" Grid.Column="1" Header="{l:Tr Text='Text encoding'}" HorizontalAlignment="Stretch" />
-                            <ComboBox x:Name="SubAssOverrideCombo" Grid.Row="4" Grid.Column="0" Header="{l:Tr Text='ASS subtitle styles'}" HorizontalAlignment="Stretch" />
+                            <Slider x:Name="SubOutlineSlider" Grid.Row="3" Grid.Column="0" Header="{l:Tr Text='Outline width'}" Minimum="0" Maximum="10" StepFrequency="0.5" />
+                            <Slider x:Name="SubShadowSlider" Grid.Row="3" Grid.Column="1" Header="{l:Tr Text='Shadow offset'}" Minimum="0" Maximum="10" StepFrequency="0.5" />
+                            <ComboBox x:Name="SubCodepageCombo" Grid.Row="4" Grid.Column="0" Header="{l:Tr Text='Text encoding'}" HorizontalAlignment="Stretch" />
+                            <ComboBox x:Name="SubAssOverrideCombo" Grid.Row="4" Grid.Column="1" Header="{l:Tr Text='ASS subtitle styles'}" HorizontalAlignment="Stretch" />
                         </Grid>
                         <HyperlinkButton Content="{l:Tr Text='Restore defaults'}" Click="SubStyleReset_Click" Padding="0" />
                         <TextBlock Style="{StaticResource SectionHeader}" Text="{l:Tr Text='Online subtitles'}" />

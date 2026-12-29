@@ -54,6 +54,7 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         public readonly ManualResetEventSlim Event = ev;
     }
 
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private Thread? _thread;
     private CancellationTokenSource? _cts;
 
@@ -71,14 +72,13 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         var cts = new CancellationTokenSource();
         _cts = cts;
         var ct = cts.Token;
-        _thread = new Thread(() => Run(set, cts, ct)) { IsBackground = true, Name = "thumbnails", Priority = ThreadPriority.BelowNormal };
+        _thread = new Thread(() => Run(set, ct)) { IsBackground = true, Name = "thumbnails", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
 
     public void Stop()
     {
-        var cts = _cts;
-        _cts = null;
+        var cts = Interlocked.Exchange(ref _cts, null);
         _thread = null;
         if (cts is not null)
         {
@@ -97,17 +97,25 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         }
     }
 
-    private void Run(ThumbnailSet set, CancellationTokenSource cts, CancellationToken ct)
+    private void Run(ThumbnailSet set, CancellationToken ct)
     {
-        nint mpv = LibMpv.mpv_create();
-        if (mpv == 0) { cts.Dispose(); return; }
+        bool acquired = false;
+        nint mpv = 0;
         nint render = 0;
-        using var frameEvent = new ManualResetEventSlim(false);
-        using var cancelReg = ct.Register(() => { try { frameEvent.Set(); } catch { } });
-        var stateHandle = GCHandle.Alloc(new CallbackState(frameEvent));
+        ManualResetEventSlim? frameEvent = null;
+        GCHandle stateHandle = default;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            _gate.Wait(ct);
+            acquired = true;
+            if (ct.IsCancellationRequested) return;
+
+            mpv = LibMpv.mpv_create();
+            if (mpv == 0) return;
+            frameEvent = new ManualResetEventSlim(false);
+            stateHandle = GCHandle.Alloc(new CallbackState(frameEvent));
+
             foreach (var (k, v) in new[]
             {
                 ("vo", "libmpv"), ("hwdec", "no"), ("audio", "no"), ("sub", "no"), ("sid", "no"), ("aid", "no"),
@@ -165,15 +173,16 @@ public sealed unsafe class ThumbnailGenerator : IDisposable
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"thumbnails: {ex}"); }
         finally
         {
-            App.Log($"thumbnails: {set.Ready}/{set.Count} frames in {sw.ElapsedMilliseconds} ms ({set.Width}x{set.Height})");
+            if (mpv != 0) App.Log($"thumbnails: {set.Ready}/{set.Count} frames in {sw.ElapsedMilliseconds} ms ({set.Width}x{set.Height})");
             if (render != 0)
             {
                 LibMpv.mpv_render_context_set_update_callback(render, null, null);
                 LibMpv.mpv_render_context_free(render);
             }
             if (stateHandle.IsAllocated) stateHandle.Free();
-            LibMpv.mpv_terminate_destroy(mpv);
-            cts.Dispose();
+            if (mpv != 0) LibMpv.mpv_terminate_destroy(mpv);
+            frameEvent?.Dispose();
+            if (acquired) _gate.Release();
         }
     }
 

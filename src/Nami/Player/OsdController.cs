@@ -76,7 +76,7 @@ public sealed class OsdController : IDisposable
     }
 
     /// <summary>IINA-style one-liner: "Label: value".</summary>
-    private static string Line(string label, string value) => $"{label}: {value}";
+    private static string Line(string label, string value) => L.F("{0}: {1}", label, value);
 
     private void OnPlaybackRestart()
     {

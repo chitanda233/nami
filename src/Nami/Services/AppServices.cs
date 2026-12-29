@@ -30,6 +30,9 @@ public sealed class WindowManager
 {
     private readonly AppServices _services;
     private readonly List<MainWindow> _windows = [];
+    private readonly Lock _activationLock = new();
+    private int _pendingActivations;
+    private bool _shuttingDown;
 
     public Microsoft.UI.Dispatching.DispatcherQueue UiDispatcher { get; } = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
@@ -40,6 +43,42 @@ public sealed class WindowManager
 
     /// <summary>The most recently activated window; new files go here unless a new window is requested.</summary>
     public MainWindow? Active { get; private set; }
+
+    /// <summary>Reserve a redirected-activation slot; returns false if the process has already committed to shutting down.</summary>
+    public bool TryBeginActivation()
+    {
+        lock (_activationLock)
+        {
+            if (_shuttingDown) return false;
+            _pendingActivations++;
+            return true;
+        }
+    }
+
+    /// <summary>Release a redirected-activation slot and re-check exit if no windows ended up open.</summary>
+    public void EndActivation()
+    {
+        lock (_activationLock)
+        {
+            if (_pendingActivations > 0) _pendingActivations--;
+        }
+        if (_windows.Count == 0) ScheduleExitIfIdle();
+    }
+
+    private void ScheduleExitIfIdle()
+    {
+        UiDispatcher.TryEnqueue(() =>
+        {
+            if (_windows.Count > 0) return;
+            lock (_activationLock)
+            {
+                if (_shuttingDown || _pendingActivations > 0) return;
+                _shuttingDown = true;
+            }
+            try { Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().UnregisterKey(); } catch { }
+            Microsoft.UI.Xaml.Application.Current.Exit();
+        });
+    }
 
     /// <summary>Create, register and show a new player window.</summary>
     public MainWindow New()
@@ -58,16 +97,7 @@ public sealed class WindowManager
             if (_preferences?.Owner == window) { try { _preferences.Close(); } catch { } _preferences = null; }
             _windows.Remove(window);
             if (Active == window) Active = _windows.LastOrDefault();
-            if (_windows.Count == 0)
-            {
-                // Release the single-instance key immediately so a subsequent double-click in Explorer
-                // starts a fresh process right away instead of waiting up to 10s on a dying instance.
-                try { Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().UnregisterKey(); } catch { }
-                UiDispatcher.TryEnqueue(() =>
-                {
-                    if (_windows.Count == 0) Microsoft.UI.Xaml.Application.Current.Exit();
-                });
-            }
+            if (_windows.Count == 0) ScheduleExitIfIdle();
         };
         window.Activate();
         return window;

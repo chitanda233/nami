@@ -30,7 +30,9 @@ public partial class App : Application
         {
             System.IO.Directory.CreateDirectory(AppSettings.Directory);
             if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 2_000_000) File.Delete(LogPath);
-            System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.TextWriterTraceListener(LogPath) { TraceOutputOptions = System.Diagnostics.TraceOptions.None });
+            var logStream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            var logWriter = new StreamWriter(logStream) { AutoFlush = true };
+            System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.TextWriterTraceListener(logWriter) { TraceOutputOptions = System.Diagnostics.TraceOptions.None });
             System.Diagnostics.Trace.AutoFlush = true;
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"UNHANDLED: {e.ExceptionObject}");
             TaskScheduler.UnobservedTaskException += (_, e) => Log($"UNOBSERVED TASK: {e.Exception}");
@@ -77,35 +79,86 @@ public partial class App : Application
     private void OnRedirectedActivation(object? sender, AppActivationArguments e)
     {
         List<string> argv;
-        if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launchArgs && !string.IsNullOrWhiteSpace(launchArgs.Arguments))
+        if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launchArgs)
         {
-            argv = CommandLine.Split(launchArgs.Arguments);
-            // The redirected command line includes the executable as argv[0].
-            if (argv.Count > 0 && argv[0].EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            argv = string.IsNullOrWhiteSpace(launchArgs.Arguments) ? [] : CommandLine.Split(launchArgs.Arguments);
+            // The redirected command line includes the executable as argv[0] (with or without .exe).
+            if (argv.Count > 0 && IsSelfExecutableArg(argv[0]))
                 argv.RemoveAt(0);
         }
         else if (e.Data is Windows.ApplicationModel.Activation.IFileActivatedEventArgs fileArgs && fileArgs.Files.Count > 0)
         {
             argv = fileArgs.Files.Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+            if (argv.Count == 0) return;
+        }
+        else if (e.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protoArgs && protoArgs.Uri is not null)
+        {
+            argv = [protoArgs.Uri.AbsoluteUri];
         }
         else
         {
             return;
         }
-        if (argv.Count == 0) return;
+
+        if (!_services.Windows.TryBeginActivation())
+        {
+            // This instance already unregistered its key and is exiting; respawn a fresh instance so the click is never lost.
+            RespawnProcess(argv);
+            return;
+        }
 
         var dispatcher = _services.Windows.UiDispatcher;
-        dispatcher.TryEnqueue(() =>
+        if (!dispatcher.TryEnqueue(() =>
         {
-            // IINA-style: a file opened while another one is playing gets its own window; an idle
-            // window is reused. The preference forces a new window every time.
-            bool hasMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
-            bool busy = _services.Windows.Active is { } active && !active.Vm.Idle && !string.IsNullOrEmpty(active.Vm.FilePath);
-            bool newWindow = argv.Contains("--new-window") || (hasMedia && (_services.Settings.OpenInNewWindow || busy));
-            var window = newWindow || _services.Windows.Active is null ? _services.Windows.New() : _services.Windows.Active;
-            HandleArguments(argv, window);
-            window.BringToFront();
-        });
+            try
+            {
+                if (argv.Count == 0)
+                {
+                    var existing = _services.Windows.Active ?? _services.Windows.New();
+                    existing.BringToFront();
+                    return;
+                }
+                // IINA-style: a file opened while another one is playing gets its own window; an idle
+                // window is reused. The preference forces a new window every time.
+                bool hasMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
+                bool busy = _services.Windows.Active is { } active && !active.Vm.Idle && !string.IsNullOrEmpty(active.Vm.FilePath);
+                bool newWindow = argv.Contains("--new-window") || (hasMedia && (_services.Settings.OpenInNewWindow || busy));
+                var window = newWindow || _services.Windows.Active is null ? _services.Windows.New() : _services.Windows.Active;
+                HandleArguments(argv, window);
+                window.BringToFront();
+            }
+            finally
+            {
+                _services.Windows.EndActivation();
+            }
+        }))
+        {
+            _services.Windows.EndActivation();
+            RespawnProcess(argv);
+        }
+    }
+
+    private static bool IsSelfExecutableArg(string arg)
+    {
+        if (arg.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "Nami";
+            return string.Equals(Path.GetFileName(arg), selfName, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private static void RespawnProcess(IReadOnlyList<string> argv)
+    {
+        if (Environment.ProcessPath is not { Length: > 0 } exe) return;
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+            foreach (var a in argv) psi.ArgumentList.Add(a);
+            System.Diagnostics.Process.Start(psi);
+        }
+        catch { }
     }
 
     /// <summary>Apply command-line arguments: files/URLs to play plus a few switches.</summary>

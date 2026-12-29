@@ -12,6 +12,7 @@ public static class L
 {
     private static string _setting = "auto";
     private static string? _lang;
+    private static CultureInfo _culture = CultureInfo.CurrentCulture;
     private static IReadOnlyDictionary<string, string>? _table;
 
     /// <summary>Choose the language ("auto", "en", "ja", "zh-CN"). Called once at startup from the settings.</summary>
@@ -35,7 +36,7 @@ public static class L
     [
         ("auto", "Auto"),
         ("en", "English"),
-        ("ja", "Japanese"),
+        ("ja", "日本語"),
         ("zh-CN", "简体中文"),
     ];
 
@@ -51,6 +52,13 @@ public static class L
             }
             : setting;
         _lang = lang;
+        _culture = lang switch
+        {
+            "ja" => CultureInfo.GetCultureInfo("ja-JP"),
+            "zh-CN" or "zh-Hans" or "zh" => CultureInfo.GetCultureInfo("zh-CN"),
+            "en" => CultureInfo.GetCultureInfo("en-US"),
+            _ => CultureInfo.CurrentCulture,
+        };
         _table = lang == "en" ? null : Translations.For(lang);
     }
 
@@ -82,7 +90,7 @@ public static class L
     }
 
     /// <summary>Translate then format.</summary>
-    public static string F(string en, params object?[] args) => string.Format(CultureInfo.CurrentCulture, T(en), args);
+    public static string F(string en, params object?[] args) => string.Format(_culture, T(en), args);
 }
 
 /// <summary>XAML: Text="{l:Tr Text='Quick settings'}"</summary>

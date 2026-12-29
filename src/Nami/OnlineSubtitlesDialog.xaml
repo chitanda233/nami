@@ -58,7 +58,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="QueryBox" Grid.Column="0" Header="{l:Tr Text='Query'}" KeyDown="QueryBox_KeyDown" />
-            <TextBox x:Name="LanguagesBox" Grid.Column="1" Header="{l:Tr Text='Languages'}" Text="ja,en" />
+            <TextBox x:Name="LanguagesBox" Grid.Column="1" Header="{l:Tr Text='Languages'}" />
             <Button x:Name="SearchButton" Grid.Column="2" Content="{l:Tr Text='Search'}" VerticalAlignment="Bottom" Click="Search_Click" />
         </Grid>
 

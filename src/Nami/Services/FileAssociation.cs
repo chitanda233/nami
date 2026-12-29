@@ -47,6 +47,29 @@ public static class FileAssociation
 
     public static IEnumerable<string> AllExtensions => VideoExtensions.Concat(AudioExtensions).Concat(PlaylistExtensions);
 
+    /// <summary>
+    /// Pure video extensions safe for unclaimed HKCU fallback (excludes .ts which collides with TypeScript,
+    /// and excludes audio / playlist formats so music players are never overshadowed).
+    /// </summary>
+    private static bool IsUnclaimedFallbackCandidate(string ext)
+        => VideoExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
+           && !string.Equals(ext, ".ts", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasExistingClassDefault(string ext)
+    {
+        using (var hkcu = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}"))
+        {
+            if (hkcu?.GetValue("") is string s && s.Length > 0 && !string.Equals(s, ProgId, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        using (var hklm = Registry.LocalMachine.OpenSubKey($@"Software\Classes\{ext}"))
+        {
+            if (hklm?.GetValue("") is string s && s.Length > 0 && !string.Equals(s, ProgId, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     private static string ExePath => Environment.ProcessPath ?? throw new InvalidOperationException("no process path");
 
     public static bool IsRegistered
@@ -108,11 +131,15 @@ public static class FileAssociation
             cmd.SetValue("", openCommand);
         }
 
-        // Per-extension default class (effective when no UserChoice lock exists) and "Open with" entries
+        // Per-extension "Open with" entries; claim HKCU default class only for unclaimed pure video types (excluding .ts)
         foreach (var ext in AllExtensions)
         {
             using var extKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}");
-            extKey.SetValue("", ProgId);
+            if (IsUnclaimedFallbackCandidate(ext) && !HasExistingClassDefault(ext))
+            {
+                extKey.SetValue("", ProgId);
+                extKey.SetValue("NamiDefault", 1, RegistryValueKind.DWord);
+            }
             using var k = extKey.CreateSubKey("OpenWithProgids");
             k.SetValue(ProgId, Array.Empty<byte>(), RegistryValueKind.None);
         }
@@ -130,13 +157,35 @@ public static class FileAssociation
             reg?.DeleteValue(AppName, throwOnMissingValue: false);
         foreach (var ext in AllExtensions)
         {
+            using (var k = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}\OpenWithProgids", writable: true))
+            {
+                k?.DeleteValue(ProgId, throwOnMissingValue: false);
+            }
             using (var extKey = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}", writable: true))
             {
-                if (extKey?.GetValue("") as string == ProgId)
-                    extKey.DeleteValue("", throwOnMissingValue: false);
+                if (extKey is not null)
+                {
+                    if (string.Equals(extKey.GetValue("") as string, ProgId, StringComparison.OrdinalIgnoreCase))
+                        extKey.DeleteValue("", throwOnMissingValue: false);
+                    extKey.DeleteValue("NamiDefault", throwOnMissingValue: false);
+                    using (var ow = extKey.OpenSubKey("OpenWithProgids"))
+                    {
+                        if (ow is not null && ow.ValueCount == 0 && ow.SubKeyCount == 0)
+                        {
+                            ow.Close();
+                            extKey.DeleteSubKey("OpenWithProgids", throwOnMissingSubKey: false);
+                        }
+                    }
+                }
             }
-            using var k = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}\OpenWithProgids", writable: true);
-            k?.DeleteValue(ProgId, throwOnMissingValue: false);
+            using (var checkExt = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}"))
+            {
+                if (checkExt is not null && checkExt.ValueCount == 0 && checkExt.SubKeyCount == 0)
+                {
+                    checkExt.Close();
+                    Registry.CurrentUser.DeleteSubKey($@"Software\Classes\{ext}", throwOnMissingSubKey: false);
+                }
+            }
         }
         NotifyShell();
     }

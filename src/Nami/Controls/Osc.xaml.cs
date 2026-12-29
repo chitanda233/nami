@@ -202,7 +202,7 @@ public sealed partial class Osc : UserControl
                 SyncSpeed();
                 break;
             case nameof(PlayerViewModel.Fullscreen):
-                FullscreenIcon.Glyph = Vm.Fullscreen ? "" : "";
+                SyncFullscreen();
                 break;
         }
     }
@@ -227,7 +227,15 @@ public sealed partial class Osc : UserControl
         SyncPlayIcon();
         SyncTime();
         SyncVolume();
+        SyncFullscreen();
+    }
+
+    private void SyncFullscreen()
+    {
         FullscreenIcon.Glyph = Vm.Fullscreen ? "" : "";
+        string tip = Services.L.T(Vm.Fullscreen ? "Exit full screen (F11)" : "Full screen (F11)");
+        ToolTipService.SetToolTip(FullscreenButton, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullscreenButton, tip);
     }
 
     private void SyncPlayIcon() => PlayIcon.Glyph = Vm.Paused || Vm.Idle ? "" : "";
@@ -258,6 +266,9 @@ public sealed partial class Osc : UserControl
                 : v < 34 ? ""
                 : v < 67 ? ""
                 : "";
+            string muteTip = Services.L.T(Vm.Muted ? "Unmute" : "Mute");
+            ToolTipService.SetToolTip(MuteButton, muteTip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MuteButton, muteTip);
         }
         finally { _syncing = false; }
     }
