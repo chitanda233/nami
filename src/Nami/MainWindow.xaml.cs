@@ -25,15 +25,22 @@ public sealed partial class MainWindow : Window
     private bool _fitOnNextVideoSize;
     private bool _compact;
     private RectInt32? _restoreBounds;
+    private readonly bool _deferInitialReveal;
+    private bool _cloaked;
+    private bool _firstFrameReady;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _revealTimer;
 
     public nint Hwnd { get; }
     public MainPage Page => Main;
+    public bool IsCloaked => _cloaked;
 
-    public MainWindow(AppServices services)
+    public MainWindow(AppServices services, bool deferReveal = false)
     {
         _services = services;
+        _deferInitialReveal = deferReveal;
         InitializeComponent();
         Main = new MainPage(services);
+        if (deferReveal) Main.SuppressInitialEmptyState();
         RootGrid.Children.Insert(0, Main);
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Vm.Window = this;
@@ -50,7 +57,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
         AppWindow.SetIcon("Assets/AppIcon.ico");
-        AppWindow.ResizeClient(new SizeInt32(1280, 720));
+        SetClientSizeAndCenter(1280, 720, centerOnMonitor: true);
 
         // The caption regions are non-client, so XAML never sees the pointer there: show the HUD
         // ourselves and mirror the hover state onto the maximize button.
@@ -102,18 +109,35 @@ public sealed partial class MainWindow : Window
         Vm.FileLoaded += () => _fitOnNextVideoSize = _services.Settings.ResizeWindowToVideo;
         Vm.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(PlayerViewModel.Loading) && Vm.Loading)
+            {
+                _firstFrameReady = false;
+                if (_services.Settings.ResizeWindowToVideo) _fitOnNextVideoSize = true;
+            }
             if (e.PropertyName != nameof(PlayerViewModel.IsAudioOnly) || !_services.Settings.AutoMusicMode) return;
             // Audio file → music mode; video file → back to the normal window.
-            if (Vm.IsAudioOnly && !Vm.MusicMode) SetMusicMode(true);
+            if (Vm.IsAudioOnly && !Vm.MusicMode) { SetMusicMode(true); Reveal(); }
             else if (!Vm.IsAudioOnly && Vm.MusicMode && Vm.VideoTracks.Count > 0) SetMusicMode(false);
         };
+        Main.VideoView.SizeCommitted += () =>
+        {
+            if (_cloaked && _firstFrameReady && !Main.VideoView.IsSizePending) Reveal();
+        };
+        Vm.YtDlpNeeded += (_, _) => Reveal();
+        Vm.Error += _ => Reveal();
         Vm.PlaybackRestart += () =>
         {
-            // Video parameters are final once the first frame is out; fit the window now.
+            _firstFrameReady = true;
+            // Video parameters are final once the first frame is out; fit the window now if not already fitted on VideoSize.
             if (_fitOnNextVideoSize && Vm.VideoSize.IsValid && !Vm.MusicMode && !_compact)
             {
                 _fitOnNextVideoSize = false;
                 FitToVideo((int)Vm.VideoSize.Width, (int)Vm.VideoSize.Height);
+            }
+            if (_cloaked)
+            {
+                Main.UpdateLayout();
+                if (!Main.VideoView.IsSizePending) Reveal();
             }
         };
         Vm.Shutdown += Close;
@@ -289,7 +313,15 @@ public sealed partial class MainWindow : Window
                     if (Math.Abs(h - ch) > 1) ResizeClientExact(cw, h);
                     break;
                 }
-                if (vs.IsValid && !_fitOnNextVideoSize && !IsFullScreen && !_compact && !Vm.MusicMode
+                if (vs.IsValid && _fitOnNextVideoSize && !IsFullScreen && !_compact && !Vm.MusicMode)
+                {
+                    // Fit immediately when real file dimensions arrive so the first frame renders directly at target size.
+                    _fitOnNextVideoSize = false;
+                    FitToVideo((int)vs.Width, (int)vs.Height);
+                    if (_cloaked) Main.UpdateLayout();
+                    break;
+                }
+                if (vs.IsValid && !Vm.Idle && !Vm.Loading && !_fitOnNextVideoSize && !IsFullScreen && !_compact && !Vm.MusicMode
                     && _presenter.State != OverlappedPresenterState.Maximized)
                 {
                     // Aspect changed after the initial fit (rotation / override): keep the width, fix the height.
@@ -447,17 +479,9 @@ public sealed partial class MainWindow : Window
 
     private void ResizeClientKeepingCenter(int cw, int ch)
     {
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         double minW = 320 * Scale;
         if (cw < minW && Vm.VideoSize.IsValid) { cw = (int)minW; ch = (int)Math.Round(cw / Vm.VideoSize.Aspect); }
-        var pos = AppWindow.Position;
-        var size = AppWindow.Size;
-        int cx = pos.X + size.Width / 2, cy = pos.Y + size.Height / 2;
-        ResizeClientExact(cw, ch);
-        var ns = AppWindow.Size;
-        int nx = Math.Clamp(cx - ns.Width / 2, area.X, Math.Max(area.X, area.X + area.Width - ns.Width));
-        int ny = Math.Clamp(cy - ns.Height / 2, area.Y, Math.Max(area.Y, area.Y + area.Height - ns.Height));
-        AppWindow.Move(new PointInt32(nx, ny));
+        SetClientSizeAndCenter(cw, ch);
     }
 
     /// <summary>Resize the window so the client area matches the video aspect (IINA does this on open).</summary>
@@ -477,16 +501,9 @@ public sealed partial class MainWindow : Window
         int cw = (int)Math.Round(w * s);
         int ch = (int)Math.Round(h * s);
 
-        var pos = AppWindow.Position;
-        var size = AppWindow.Size;
-        int cx = pos.X + size.Width / 2;
-        int cy = pos.Y + size.Height / 2;
-        ResizeClientExact(cw, ch);
+        SetClientSizeAndCenter(cw, ch);
         var ns = AppWindow.Size;
         App.Log($"FitToVideo video={videoW}x{videoH} work={area.Width}x{area.Height} s={s:F3} client={cw}x{ch} -> window {ns.Width}x{ns.Height} client {ClientPixelSize().w}x{ClientPixelSize().h}");
-        int nx = Math.Clamp(cx - ns.Width / 2, area.X, Math.Max(area.X, area.X + area.Width - ns.Width));
-        int ny = Math.Clamp(cy - ns.Height / 2, area.Y, Math.Max(area.Y, area.Y + area.Height - ns.Height));
-        AppWindow.Move(new PointInt32(nx, ny));
     }
 
     /// <summary>Real client-area size in pixels (AppWindow.ClientSize excludes the custom title bar).</summary>
@@ -497,13 +514,74 @@ public sealed partial class MainWindow : Window
         return (rc.right - rc.left, rc.bottom - rc.top);
     }
 
-    /// <summary>ResizeClient, then correct for the title-bar offset AppWindow adds under ExtendsContentIntoTitleBar.</summary>
-    private void ResizeClientExact(int cw, int ch)
+    private unsafe (int ncW, int ncH) NonClientDelta()
     {
-        AppWindow.ResizeClient(new SizeInt32(cw, ch));
+        var hwnd = (Windows.Win32.Foundation.HWND)Hwnd;
+        Windows.Win32.Foundation.RECT win, client;
+        if (Windows.Win32.PInvoke.GetWindowRect(hwnd, &win) && Windows.Win32.PInvoke.GetClientRect(hwnd, &client)
+            && win.right > win.left && client.right > 0)
+        {
+            return ((win.right - win.left) - client.right, (win.bottom - win.top) - client.bottom);
+        }
+        return (0, 0);
+    }
+
+    /// <summary>Atomically resize client area to (cw, ch) and center in a single SetWindowPos call (eliminates multi-step resize/move flicker).</summary>
+    private unsafe void SetClientSizeAndCenter(int cw, int ch, bool centerOnMonitor = false)
+    {
+        var hwnd = (Windows.Win32.Foundation.HWND)Hwnd;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var (ncW, ncH) = NonClientDelta();
+        int winW = cw + ncW;
+        int winH = ch + ncH;
+
+        int cx, cy;
+        if (centerOnMonitor)
+        {
+            cx = area.X + area.Width / 2;
+            cy = area.Y + area.Height / 2;
+        }
+        else
+        {
+            var pos = AppWindow.Position;
+            var size = AppWindow.Size;
+            cx = pos.X + size.Width / 2;
+            cy = pos.Y + size.Height / 2;
+        }
+
+        int nx = Math.Clamp(cx - winW / 2, area.X, Math.Max(area.X, area.X + area.Width - winW));
+        int ny = Math.Clamp(cy - winH / 2, area.Y, Math.Max(area.Y, area.Y + area.Height - winH));
+
+        const Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS flags =
+            Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+            | Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
+
+        Windows.Win32.PInvoke.SetWindowPos(hwnd, default, nx, ny, winW, winH, flags);
+
         var (aw, ah) = ClientPixelSize();
-        if (aw != cw || ah != ch)
-            AppWindow.ResizeClient(new SizeInt32(cw - (aw - cw), ch - (ah - ch)));
+        if (aw > 0 && ah > 0 && (aw != cw || ah != ch))
+        {
+            int adjW = winW + (cw - aw);
+            int adjH = winH + (ch - ah);
+            int adjX = Math.Clamp(cx - adjW / 2, area.X, Math.Max(area.X, area.X + area.Width - adjW));
+            int adjY = Math.Clamp(cy - adjH / 2, area.Y, Math.Max(area.Y, area.Y + area.Height - adjH));
+            Windows.Win32.PInvoke.SetWindowPos(hwnd, default, adjX, adjY, adjW, adjH, flags);
+        }
+    }
+
+    /// <summary>Resize client area in place without AppWindow.ResizeClient's 30 px title-bar overshoot.</summary>
+    private unsafe void ResizeClientExact(int cw, int ch)
+    {
+        var hwnd = (Windows.Win32.Foundation.HWND)Hwnd;
+        var (ncW, ncH) = NonClientDelta();
+        const Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS flags =
+            Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+            | Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+            | Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
+        Windows.Win32.PInvoke.SetWindowPos(hwnd, default, 0, 0, cw + ncW, ch + ncH, flags);
+        var (aw, ah) = ClientPixelSize();
+        if (aw > 0 && ah > 0 && (aw != cw || ah != ch))
+            Windows.Win32.PInvoke.SetWindowPos(hwnd, default, 0, 0, cw + ncW + (cw - aw), ch + ncH + (ch - ah), flags);
     }
 
     private string? _lastDisplayDevice;
@@ -541,6 +619,40 @@ public sealed partial class MainWindow : Window
         RequestRegionUpdate();
     }
 
+    public void ActivateInitial()
+    {
+        if (_deferInitialReveal)
+        {
+            SetCloaked(true);
+            _revealTimer = DispatcherQueue.CreateTimer();
+            _revealTimer.Interval = TimeSpan.FromMilliseconds(550);
+            _revealTimer.IsRepeating = false;
+            _revealTimer.Tick += (_, _) => Reveal();
+            _revealTimer.Start();
+            Closed += (_, _) => { _revealTimer?.Stop(); _revealTimer = null; };
+        }
+        Activate();
+    }
+
+    private unsafe void SetCloaked(bool cloak)
+    {
+        if (_cloaked == cloak) return;
+        _cloaked = cloak;
+        int v = cloak ? 1 : 0;
+        Windows.Win32.PInvoke.DwmSetWindowAttribute((Windows.Win32.Foundation.HWND)Hwnd,
+            Windows.Win32.Graphics.Dwm.DWMWINDOWATTRIBUTE.DWMWA_CLOAK, &v, sizeof(int));
+    }
+
+    /// <summary>Uncloak a deferred-reveal window once its target video dimensions and swapchain are settled.</summary>
+    public void Reveal()
+    {
+        if (_revealTimer is not null) { _revealTimer.Stop(); _revealTimer = null; }
+        if (!_cloaked) return;
+        SetCloaked(false);
+        App.Log($"T+{Program.Uptime} ms window revealed at final size");
+        BringToFront();
+    }
+
     public void BringToFront()
     {
         var hwnd = (Windows.Win32.Foundation.HWND)Hwnd;
@@ -554,6 +666,7 @@ public sealed partial class MainWindow : Window
 
     public Task ShowPreferencesAsync(string? section = null)
     {
+        Reveal();
         _services.Windows.ShowPreferences(Vm, section);
         return Task.CompletedTask;
     }

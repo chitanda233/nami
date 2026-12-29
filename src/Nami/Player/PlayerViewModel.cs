@@ -104,6 +104,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     public MainWindow? Window { get; set; }
     public ThumbnailGenerator Thumbnails { get; } = new();
     private string? _autoLoadedFolder;
+    private bool _fileReady;
 
     public event Action? FileLoaded;
     public event Action? PlaybackRestart;
@@ -138,9 +139,14 @@ public sealed partial class PlayerViewModel : ObservableObject
             if (name == "on_unload" && Services.Settings.ResumePlayback)
                 player.TryCommand("write-watch-later-config");
         };
-        player.StartFile += () => Loading = true;
+        player.StartFile += () =>
+        {
+            _fileReady = false;
+            Loading = true;
+        };
         player.EndFile += e =>
         {
+            _fileReady = false;
             Loading = false;
             if (e.IsError) Error?.Invoke(LibMpv.ErrorString(e.ErrorCode));
         };
@@ -224,6 +230,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     private void OnFileLoaded()
     {
+        _fileReady = true;
         Loading = false;
         string? path = _player?.GetString("path");
         if (!string.IsNullOrEmpty(path))
@@ -330,27 +337,18 @@ public sealed partial class PlayerViewModel : ObservableObject
             case "ontop": OnTop = value is true; break;
             case "video-out-params":
             {
-                // dw/dh = display size of the source with aspect correction applied
-                // (unlike dwidth/dheight, which are the size of the output surface).
-                if (value is Dictionary<string, object?> vp)
+                // Ignore mpv's synthetic 960x540 idle VO parameters emitted before a file is actually loaded.
+                if (!_fileReady)
                 {
-                    long dw = Long(vp, "dw"), dh = Long(vp, "dh");
-                    long rot = Long(vp, "rotate");
-                    App.Log($"video-out-params: w={Long(vp, "w")} h={Long(vp, "h")} dw={dw} dh={dh} rotate={rot} aspect={(vp.TryGetValue("aspect", out var asp) ? asp : null)}");
-                    if (rot % 180 != 0) (dw, dh) = (dh, dw);
-                    if (dw > 0 && dh > 0)
+                    if (Idle)
                     {
-                        VideoWidth = dw;
-                        VideoHeight = dh;
-                        VideoSize = new VideoSize(dw, dh);
+                        VideoWidth = 0;
+                        VideoHeight = 0;
+                        VideoSize = default;
                     }
+                    break;
                 }
-                else
-                {
-                    VideoWidth = 0;
-                    VideoHeight = 0;
-                    VideoSize = default;
-                }
+                ApplyVideoOutParams(value as Dictionary<string, object?>);
                 break;
             }
             case "chapter": Chapter = value as long? ?? -1; break;
@@ -399,6 +397,29 @@ public sealed partial class PlayerViewModel : ObservableObject
             case "loop-file": LoopFile = value is string lf && lf != "no"; break;
             case "loop-playlist": LoopPlaylist = value is string lp && lp != "no"; break;
         }
+    }
+
+    private void ApplyVideoOutParams(Dictionary<string, object?>? vp)
+    {
+        // dw/dh = display size of the source with aspect correction applied
+        // (unlike dwidth/dheight, which are the size of the output surface).
+        if (vp is not null)
+        {
+            long dw = Long(vp, "dw"), dh = Long(vp, "dh");
+            long rot = Long(vp, "rotate");
+            App.Log($"video-out-params: w={Long(vp, "w")} h={Long(vp, "h")} dw={dw} dh={dh} rotate={rot} aspect={(vp.TryGetValue("aspect", out var asp) ? asp : null)}");
+            if (rot % 180 != 0) (dw, dh) = (dh, dw);
+            if (dw > 0 && dh > 0)
+            {
+                VideoWidth = dw;
+                VideoHeight = dh;
+                VideoSize = new VideoSize(dw, dh);
+                return;
+            }
+        }
+        VideoWidth = 0;
+        VideoHeight = 0;
+        VideoSize = default;
     }
 
     private void PersistVolume()

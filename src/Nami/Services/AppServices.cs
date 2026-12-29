@@ -81,9 +81,9 @@ public sealed class WindowManager
     }
 
     /// <summary>Create, register and show a new player window.</summary>
-    public MainWindow New()
+    public MainWindow New(bool deferReveal = false)
     {
-        var window = new MainWindow(_services);
+        var window = new MainWindow(_services, deferReveal);
         _windows.Add(window);
         Active = window;
         window.Activated += (_, e) =>
@@ -99,7 +99,7 @@ public sealed class WindowManager
             if (Active == window) Active = _windows.LastOrDefault();
             if (_windows.Count == 0) ScheduleExitIfIdle();
         };
-        window.Activate();
+        window.ActivateInitial();
         return window;
     }
 

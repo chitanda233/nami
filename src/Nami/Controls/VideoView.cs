@@ -35,6 +35,12 @@ public sealed partial class VideoView : SwapChainPanel
     /// <summary>Raised on the UI thread once the mpv core exists.</summary>
     public event Action<MpvPlayer>? PlayerCreated;
 
+    /// <summary>Raised once mpv's composition swapchain buffer has caught up to a non-live size change.</summary>
+    public event Action? SizeCommitted;
+
+    /// <summary>True while waiting for mpv's swapchain buffer to match the latest target size.</summary>
+    public bool IsSizePending => _sync.IsRunning || _commit.IsRunning;
+
     private FrameworkElement? _host;
     private readonly CompositeTransform _transform = new();
     private Windows.Foundation.Size _committed;     // DIPs the buffer currently matches
@@ -79,6 +85,8 @@ public sealed partial class VideoView : SwapChainPanel
             double dpi = Dpi;
             _committed = new Windows.Foundation.Size(_wanted.w / dpi, _wanted.h / dpi);
             ApplyLayout();
+            if (Opacity < 1) Opacity = 1;
+            SizeCommitted?.Invoke();
         };
     }
 
@@ -221,6 +229,15 @@ public sealed partial class VideoView : SwapChainPanel
         if (_player is null || _target.Width <= 0 || _target.Height <= 0) return;
         var wanted = PixelSize();
         if (wanted == _wanted && _committed == _target) return;
+        // Hide the mismatched old buffer during programmatic aspect jumps (e.g. 16:9 -> 9:16) so a
+        // letterboxed "postage-stamp" frame never flashes before the resized swapchain commits.
+        if (!_live && _committed.Width > 0 && _committed.Height > 0)
+        {
+            double oldAspect = _committed.Width / _committed.Height;
+            double newAspect = _target.Width / _target.Height;
+            if (Math.Abs(newAspect / oldAspect - 1) > 0.02)
+                Opacity = 0;
+        }
         _wanted = wanted;
         ApplyKeepAspect();
         _player.SetOutputSize(_wanted.w, _wanted.h);

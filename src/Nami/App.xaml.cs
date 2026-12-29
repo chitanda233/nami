@@ -66,7 +66,8 @@ public partial class App : Application
             return;
         }
 
-        var window = _services.Windows.New();
+        bool hasInitialMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
+        var window = _services.Windows.New(deferReveal: hasInitialMedia);
         Log($"T+{Program.Uptime} ms window activated");
         window.Vm.FileLoaded += () => Log($"T+{Program.Uptime} ms file loaded: {window.Vm.FilePath}");
         window.Vm.PlaybackRestart += () => Log($"T+{Program.Uptime} ms first frame / playback started");
@@ -123,9 +124,10 @@ public partial class App : Application
                 bool hasMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
                 bool busy = _services.Windows.Active is { } active && !active.Vm.Idle && !string.IsNullOrEmpty(active.Vm.FilePath);
                 bool newWindow = argv.Contains("--new-window") || (hasMedia && (_services.Settings.OpenInNewWindow || busy));
-                var window = newWindow || _services.Windows.Active is null ? _services.Windows.New() : _services.Windows.Active;
+                bool creatingNew = newWindow || _services.Windows.Active is null;
+                var window = creatingNew ? _services.Windows.New(deferReveal: hasMedia) : _services.Windows.Active!;
                 HandleArguments(argv, window);
-                window.BringToFront();
+                if (!window.IsCloaked) window.BringToFront();
             }
             finally
             {

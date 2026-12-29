@@ -109,3 +109,5 @@ SetForegroundWindow
 ShowWindow
 SHOW_WINDOW_CMD
 IsIconic
+DwmSetWindowAttribute
+DWMWINDOWATTRIBUTE

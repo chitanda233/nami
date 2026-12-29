@@ -333,8 +333,20 @@ public sealed partial class MainPage : Page
         Window?.RequestRegionUpdate();
     }
 
+    private bool _suppressEmptyState;
+
+    /// <summary>Suppress the initial drop-hint overlay when the window was created specifically to open media.</summary>
+    public void SuppressInitialEmptyState()
+    {
+        _suppressEmptyState = true;
+        if (EmptyState is not null) EmptyState.Visibility = Visibility.Collapsed;
+    }
+
     private void UpdateEmptyState()
-        => EmptyState.Visibility = Vm.Idle && string.IsNullOrEmpty(Vm.FilePath) ? Visibility.Visible : Visibility.Collapsed;
+    {
+        if (!Vm.Idle || !string.IsNullOrEmpty(Vm.FilePath)) _suppressEmptyState = false;
+        EmptyState.Visibility = !_suppressEmptyState && Vm.Idle && string.IsNullOrEmpty(Vm.FilePath) ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     // ---- overlay auto-hide ------------------------------------------------------------
 
