@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
     public MainPage Page => Main;
     public bool IsCloaked => _cloaked;
 
-    public MainWindow(AppServices services, bool deferReveal = false)
+    public MainWindow(AppServices services, bool deferReveal = false, (int width, int height)? initialVideoSize = null)
     {
         _services = services;
         _deferInitialReveal = deferReveal;
@@ -57,7 +57,15 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
         AppWindow.SetIcon("Assets/AppIcon.ico");
-        SetClientSizeAndCenter(1280, 720, centerOnMonitor: true);
+        if (initialVideoSize is { width: > 0, height: > 0 } initVid)
+        {
+            var (icw, ich) = ComputeFitClientSize(initVid.width, initVid.height);
+            SetClientSizeAndCenter(icw, ich, centerOnMonitor: true);
+        }
+        else
+        {
+            SetClientSizeAndCenter(1280, 720, centerOnMonitor: true);
+        }
 
         // The caption regions are non-client, so XAML never sees the pointer there: show the HUD
         // ourselves and mirror the hover state onto the maximize button.
@@ -121,7 +129,7 @@ public sealed partial class MainWindow : Window
         };
         Main.VideoView.SizeCommitted += () =>
         {
-            if (_cloaked && _firstFrameReady && !Main.VideoView.IsSizePending) Reveal();
+            if (_cloaked && _firstFrameReady && Main.VideoView.IsSizeSettled) Reveal();
         };
         Vm.YtDlpNeeded += (_, _) => Reveal();
         Vm.Error += _ => Reveal();
@@ -134,11 +142,7 @@ public sealed partial class MainWindow : Window
                 _fitOnNextVideoSize = false;
                 FitToVideo((int)Vm.VideoSize.Width, (int)Vm.VideoSize.Height);
             }
-            if (_cloaked)
-            {
-                Main.UpdateLayout();
-                if (!Main.VideoView.IsSizePending) Reveal();
-            }
+            if (_cloaked && Main.VideoView.IsSizeSettled) Reveal();
         };
         Vm.Shutdown += Close;
         Activated += (_, e) =>
@@ -484,13 +488,9 @@ public sealed partial class MainWindow : Window
         SetClientSizeAndCenter(cw, ch);
     }
 
-    /// <summary>Resize the window so the client area matches the video aspect (IINA does this on open).</summary>
-    private void FitToVideo(int videoW, int videoH)
+    private (int cw, int ch) ComputeFitClientSize(int videoW, int videoH)
     {
-        if (IsFullScreen || _compact || _presenter.State == OverlappedPresenterState.Maximized) return;
-
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        // IINA: open at the video's native size, shrunk only if it doesn't fit the screen.
         double maxW = area.Width * 0.9;
         double maxH = area.Height * 0.9;
         double minW = 480 * Scale;
@@ -498,12 +498,24 @@ public sealed partial class MainWindow : Window
         double h = videoH;
         double s = Math.Min(1.0, Math.Min(maxW / w, maxH / h));
         if (w * s < minW) s = Math.Min(minW / w, Math.Min(maxW / w, maxH / h));
-        int cw = (int)Math.Round(w * s);
-        int ch = (int)Math.Round(h * s);
+        return ((int)Math.Round(w * s), (int)Math.Round(h * s));
+    }
 
-        SetClientSizeAndCenter(cw, ch);
+    /// <summary>Resize the window so the client area matches the video aspect (IINA does this on open).</summary>
+    private void FitToVideo(int videoW, int videoH)
+    {
+        if (IsFullScreen || _compact || _presenter.State == OverlappedPresenterState.Maximized) return;
+
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var (cw, ch) = ComputeFitClientSize(videoW, videoH);
+        var (curW, curH) = ClientPixelSize();
+        if (Math.Abs(curW - cw) > 2 || Math.Abs(curH - ch) > 2)
+        {
+            SetClientSizeAndCenter(cw, ch);
+            Main.VideoView.ExpectPixelSize(cw, ch);
+        }
         var ns = AppWindow.Size;
-        App.Log($"FitToVideo video={videoW}x{videoH} work={area.Width}x{area.Height} s={s:F3} client={cw}x{ch} -> window {ns.Width}x{ns.Height} client {ClientPixelSize().w}x{ClientPixelSize().h}");
+        App.Log($"FitToVideo video={videoW}x{videoH} work={area.Width}x{area.Height} client={cw}x{ch} -> window {ns.Width}x{ns.Height} client {ClientPixelSize().w}x{ClientPixelSize().h}");
     }
 
     /// <summary>Real client-area size in pixels (AppWindow.ClientSize excludes the custom title bar).</summary>
@@ -625,7 +637,7 @@ public sealed partial class MainWindow : Window
         {
             SetCloaked(true);
             _revealTimer = DispatcherQueue.CreateTimer();
-            _revealTimer.Interval = TimeSpan.FromMilliseconds(550);
+            _revealTimer.Interval = TimeSpan.FromMilliseconds(1200);
             _revealTimer.IsRepeating = false;
             _revealTimer.Tick += (_, _) => Reveal();
             _revealTimer.Start();

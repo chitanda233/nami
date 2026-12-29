@@ -66,8 +66,12 @@ public partial class App : Application
             return;
         }
 
-        bool hasInitialMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
-        var window = _services.Windows.New(deferReveal: hasInitialMedia);
+        string? firstMedia = argv.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
+        bool hasInitialMedia = firstMedia is not null;
+        (int w, int h)? probedSize = hasInitialMedia && _services.Settings.ResizeWindowToVideo && MediaProbe.TryGetVideoSize(firstMedia, out int pw, out int ph)
+            ? (pw, ph) : null;
+        if (probedSize is { } ps) Log($"T+{Program.Uptime} ms pre-probed video size: {ps.w}x{ps.h}");
+        var window = _services.Windows.New(deferReveal: hasInitialMedia, initialVideoSize: probedSize);
         Log($"T+{Program.Uptime} ms window activated");
         window.Vm.FileLoaded += () => Log($"T+{Program.Uptime} ms file loaded: {window.Vm.FilePath}");
         window.Vm.PlaybackRestart += () => Log($"T+{Program.Uptime} ms first frame / playback started");
@@ -121,11 +125,14 @@ public partial class App : Application
                 }
                 // IINA-style: a file opened while another one is playing gets its own window; an idle
                 // window is reused. The preference forces a new window every time.
-                bool hasMedia = argv.Any(a => !a.StartsWith("--", StringComparison.Ordinal));
+                string? firstMedia = argv.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
+                bool hasMedia = firstMedia is not null;
                 bool busy = _services.Windows.Active is { } active && !active.Vm.Idle && !string.IsNullOrEmpty(active.Vm.FilePath);
                 bool newWindow = argv.Contains("--new-window") || (hasMedia && (_services.Settings.OpenInNewWindow || busy));
                 bool creatingNew = newWindow || _services.Windows.Active is null;
-                var window = creatingNew ? _services.Windows.New(deferReveal: hasMedia) : _services.Windows.Active!;
+                (int w, int h)? probedSize = creatingNew && hasMedia && _services.Settings.ResizeWindowToVideo && MediaProbe.TryGetVideoSize(firstMedia, out int pw, out int ph)
+                    ? (pw, ph) : null;
+                var window = creatingNew ? _services.Windows.New(deferReveal: hasMedia, initialVideoSize: probedSize) : _services.Windows.Active!;
                 HandleArguments(argv, window);
                 if (!window.IsCloaked) window.BringToFront();
             }

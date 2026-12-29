@@ -81,9 +81,9 @@ public sealed class WindowManager
     }
 
     /// <summary>Create, register and show a new player window.</summary>
-    public MainWindow New(bool deferReveal = false)
+    public MainWindow New(bool deferReveal = false, (int width, int height)? initialVideoSize = null)
     {
-        var window = new MainWindow(_services, deferReveal);
+        var window = new MainWindow(_services, deferReveal, initialVideoSize);
         _windows.Add(window);
         Active = window;
         window.Activated += (_, e) =>

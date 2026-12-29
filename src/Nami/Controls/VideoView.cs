@@ -38,14 +38,28 @@ public sealed partial class VideoView : SwapChainPanel
     /// <summary>Raised once mpv's composition swapchain buffer has caught up to a non-live size change.</summary>
     public event Action? SizeCommitted;
 
-    /// <summary>True while waiting for mpv's swapchain buffer to match the latest target size.</summary>
-    public bool IsSizePending => _sync.IsRunning || _commit.IsRunning;
+    /// <summary>True once mpv's swapchain buffer physically matches the latest expected client size.</summary>
+    public bool IsSizeSettled
+    {
+        get
+        {
+            if (_sync.IsRunning || _commit.IsRunning) return false;
+            if (_expectedPixels.w > 0 && _expectedPixels.h > 0)
+            {
+                if (_swapChain == 0) return false;
+                var (bw, bh) = SwapChainPanelInterop.GetBufferSize(_swapChain);
+                if (Math.Abs(bw - _expectedPixels.w) > 4 || Math.Abs(bh - _expectedPixels.h) > 4) return false;
+            }
+            return true;
+        }
+    }
 
     private FrameworkElement? _host;
     private readonly CompositeTransform _transform = new();
     private Windows.Foundation.Size _committed;     // DIPs the buffer currently matches
     private Windows.Foundation.Size _target;        // DIPs the host wants
     private (int w, int h) _wanted;                 // pixels requested from mpv
+    private (int w, int h) _expectedPixels;         // pixels the window just resized its client area to
     private bool _live;                             // inside WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
     private bool _fillOutput;
     private readonly DispatcherQueueTimer _sync;    // polls the buffer size after a request
@@ -84,6 +98,7 @@ public sealed partial class VideoView : SwapChainPanel
         {
             double dpi = Dpi;
             _committed = new Windows.Foundation.Size(_wanted.w / dpi, _wanted.h / dpi);
+            _expectedPixels = _wanted;
             ApplyLayout();
             if (Opacity < 1) Opacity = 1;
             SizeCommitted?.Invoke();
@@ -177,6 +192,7 @@ public sealed partial class VideoView : SwapChainPanel
         player.SwapChainChanged += OnSwapChainChanged;
         _player = player;
         _wanted = (w, h);
+        _expectedPixels = (w, h);
 
         // In case the VO was created before we subscribed (force-window=immediate).
         long? existing = player.GetInt64("display-swapchain");
@@ -223,11 +239,45 @@ public sealed partial class VideoView : SwapChainPanel
         return (Math.Max(1, w), Math.Max(1, h));
     }
 
+    /// <summary>
+    /// Called immediately after SetWindowPos resizes the window's client area to (pw, ph) physical pixels,
+    /// before WinUI's asynchronous SizeChanged event arrives: proactively tells mpv to resize its swapchain
+    /// and marks <see cref="IsSizeSettled"/> false until the buffer physically catches up.
+    /// </summary>
+    public void ExpectPixelSize(int pw, int ph)
+    {
+        if (pw <= 0 || ph <= 0) return;
+        _expectedPixels = (pw, ph);
+        if (_player is null) return;
+        if (_wanted == (pw, ph) && _swapChain != 0)
+        {
+            var (bw, bh) = SwapChainPanelInterop.GetBufferSize(_swapChain);
+            if (Math.Abs(bw - pw) <= 4 && Math.Abs(bh - ph) <= 4 && !_sync.IsRunning && !_commit.IsRunning)
+                return;
+        }
+        double dpi = Dpi;
+        _target = new Windows.Foundation.Size(pw / dpi, ph / dpi);
+        if (!_live && _committed.Width > 0 && _committed.Height > 0)
+        {
+            double oldAspect = _committed.Width / _committed.Height;
+            double newAspect = _target.Width / _target.Height;
+            if (Math.Abs(newAspect / oldAspect - 1) > 0.02)
+                Opacity = 0;
+        }
+        _wanted = (pw, ph);
+        ApplyKeepAspect();
+        _player.SetOutputSize(pw, ph);
+        _commit.Stop();
+        _syncDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        if (!_sync.IsRunning) _sync.Start();
+    }
+
     /// <summary>Ask mpv for the host size and start watching for the buffer to catch up.</summary>
     private void PushSize()
     {
         if (_player is null || _target.Width <= 0 || _target.Height <= 0) return;
         var wanted = PixelSize();
+        _expectedPixels = wanted;
         if (wanted == _wanted && _committed == _target) return;
         // Hide the mismatched old buffer during programmatic aspect jumps (e.g. 16:9 -> 9:16) so a
         // letterboxed "postage-stamp" frame never flashes before the resized swapchain commits.
