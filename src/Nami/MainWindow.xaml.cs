@@ -148,7 +148,11 @@ public sealed partial class MainWindow : Window
         Activated += (_, e) =>
         {
             Main.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (!Main.WindowActive) Main.SetCursorHidden(false);
+            if (!Main.WindowActive)
+            {
+                Main.NotifyPointerLeftControls();
+                Main.SetCursorHidden(false);
+            }
             else Main.FocusVideo();
         };
         AppWindow.Changed += OnAppWindowChanged;
@@ -256,6 +260,7 @@ public sealed partial class MainWindow : Window
 
     private void OnNonClientPointer(InputNonClientPointerSource sender, NonClientPointerEventArgs e)
     {
+        Main.NotifyPointerLeftControls();
         Main.ShowOverlay();
         SetMaximizeHover(e.RegionKind == NonClientRegionKind.Maximize);
     }

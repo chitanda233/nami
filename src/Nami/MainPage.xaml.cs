@@ -312,6 +312,7 @@ public sealed partial class MainPage : Page
     public void SetMiniMode(bool on)
     {
         _mini = on;
+        Osc.HideSeekTip();
         Vm.CloseSidebar();
         Mini.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Osc.Visibility = on || Vm.MusicMode ? Visibility.Collapsed : Visibility.Visible;
@@ -325,6 +326,7 @@ public sealed partial class MainPage : Page
     /// <summary>Music mode swaps the OSC for the music panel; the video area shows the cover art.</summary>
     public void SetMusicMode(bool on)
     {
+        Osc.HideSeekTip();
         Music.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Osc.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         BottomShade.Visibility = on || Vm.Services.Settings.OscLayout != Services.OscLayout.Floating ? Visibility.Collapsed : Visibility.Visible;
@@ -371,8 +373,23 @@ public sealed partial class MainPage : Page
         _hideTimer.Start();
     }
 
+    /// <summary>
+    /// Called when the pointer enters a Win32 non-client region (the video surface / title bar) or
+    /// when the window loses activation, where XAML often misses PointerExited on client controls.
+    /// </summary>
+    public void NotifyPointerLeftControls()
+    {
+        Osc.HideSeekTip();
+        if (_pointerOverControls)
+        {
+            _pointerOverControls = false;
+            RestartHideTimer();
+        }
+    }
+
     private void HideOverlayNow()
     {
+        Osc.HideSeekTip();
         if (!_overlayVisible) return;
         _overlayVisible = false;
         Fade(Osc, 0);
@@ -394,6 +411,7 @@ public sealed partial class MainPage : Page
     private void TryHideOverlay()
     {
         if (_menuOpen || _pointerOverControls || Vm.Paused || Vm.Idle || Vm.MusicMode) return;
+        Osc.HideSeekTip();
         if (!_overlayVisible) return;
         _overlayVisible = false;
         Fade(Osc, 0);

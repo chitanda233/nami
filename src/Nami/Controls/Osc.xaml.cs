@@ -15,6 +15,7 @@ public sealed partial class Osc : UserControl
     private bool _syncing = true;
     private bool _scrubbing;
     private bool _showRemaining;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tipWatchTimer;
 
     public event Action? PipRequested;
     /// <summary>Raised when one of the controller's menus opens / closes (the HUD stays while open).</summary>
@@ -153,18 +154,54 @@ public sealed partial class Osc : UserControl
     public Osc()
     {
         InitializeComponent();
+        _tipWatchTimer = DispatcherQueue.CreateTimer();
+        _tipWatchTimer.Interval = TimeSpan.FromMilliseconds(100);
+        _tipWatchTimer.IsRepeating = true;
+        _tipWatchTimer.Tick += (_, _) =>
+        {
+            if (SeekTip.Visibility != Visibility.Visible) { _tipWatchTimer.Stop(); return; }
+            if (!_scrubbing && !IsCursorOverSeekSlider()) HideSeekTip();
+        };
+
         Loaded += (_, _) =>
         {
             Vm.PropertyChanged += OnVmChanged;
             SyncAll();
             Services.L.Localize(this);
         };
-        Unloaded += (_, _) => Vm.PropertyChanged -= OnVmChanged;
+        Unloaded += (_, _) =>
+        {
+            Vm.PropertyChanged -= OnVmChanged;
+            _tipWatchTimer.Stop();
+        };
+
+        PointerExited += (_, _) => { if (!_scrubbing) HideSeekTip(); };
+        PointerCanceled += (_, _) => { _scrubbing = false; HideSeekTip(); };
+        PointerMoved += (_, e) =>
+        {
+            if (SeekTip.Visibility == Visibility.Visible && !_scrubbing)
+            {
+                var p = e.GetCurrentPoint(SeekSlider).Position;
+                if (p.X < -2 || p.X > SeekSlider.ActualWidth + 2 || p.Y < -2 || p.Y > SeekSlider.ActualHeight + 2)
+                    HideSeekTip();
+            }
+        };
 
         SeekSlider.SizeChanged += (_, _) => SyncLoopMarkers();
         SeekSlider.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _scrubbing = true), true);
-        SeekSlider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => { _scrubbing = false; SyncTime(); }), true);
-        SeekSlider.AddHandler(PointerCaptureLostEvent, new PointerEventHandler((_, _) => { _scrubbing = false; SyncTime(); }), true);
+        SeekSlider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) =>
+        {
+            _scrubbing = false;
+            SyncTime();
+            if (!IsCursorOverSeekSlider()) HideSeekTip();
+        }), true);
+        SeekSlider.AddHandler(PointerCaptureLostEvent, new PointerEventHandler((_, _) =>
+        {
+            _scrubbing = false;
+            SyncTime();
+            if (!IsCursorOverSeekSlider()) HideSeekTip();
+        }), true);
+        SeekSlider.PointerCanceled += (_, _) => { _scrubbing = false; HideSeekTip(); };
         // Wheel over the seek bar nudges by one second (Shift: 0.1 s, exact) for adjustments finer than a pixel.
         SeekSlider.PointerWheelChanged += (_, e) =>
         {
@@ -203,6 +240,9 @@ public sealed partial class Osc : UserControl
                 break;
             case nameof(PlayerViewModel.Fullscreen):
                 SyncFullscreen();
+                break;
+            case nameof(PlayerViewModel.FilePath):
+                HideSeekTip();
                 break;
         }
     }
@@ -307,15 +347,47 @@ public sealed partial class Osc : UserControl
     private int _thumbIndex = -1;
     private ThumbnailSet? _thumbSet;
 
+    public void HideSeekTip()
+    {
+        _tipWatchTimer.Stop();
+        if (SeekTip.Visibility != Visibility.Collapsed)
+            SeekTip.Visibility = Visibility.Collapsed;
+    }
+
+    private unsafe bool IsCursorOverSeekSlider()
+    {
+        if (!IsLoaded || SeekSlider.ActualWidth <= 0 || SeekSlider.ActualHeight <= 0 || Vm?.Window is not { } win)
+            return false;
+        var cur = Interop.WindowInterop.CursorPosition;
+        var under = Windows.Win32.PInvoke.WindowFromPoint(cur);
+        if (under == default || Windows.Win32.PInvoke.GetAncestor(under, Windows.Win32.UI.WindowsAndMessaging.GET_ANCESTOR_FLAGS.GA_ROOT) != (Windows.Win32.Foundation.HWND)win.Hwnd)
+            return false;
+        var clientPt = cur;
+        if (!Windows.Win32.PInvoke.ScreenToClient((Windows.Win32.Foundation.HWND)win.Hwnd, ref clientPt))
+            return false;
+        double scale = XamlRoot?.RasterizationScale ?? 1.0;
+        var pagePt = new Windows.Foundation.Point(clientPt.X / scale, clientPt.Y / scale);
+        var topLeft = SeekSlider.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+        const double pad = 4;
+        return pagePt.X >= topLeft.X - pad && pagePt.X <= topLeft.X + SeekSlider.ActualWidth + pad
+            && pagePt.Y >= topLeft.Y - pad && pagePt.Y <= topLeft.Y + SeekSlider.ActualHeight + pad;
+    }
+
     private void SeekSlider_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (Vm.Duration <= 0) { SeekTip.Visibility = Visibility.Collapsed; return; }
+        if (Vm.Duration <= 0) { HideSeekTip(); return; }
         var p = e.GetCurrentPoint(SeekSlider).Position;
+        if (!_scrubbing && (p.X < -2 || p.X > SeekSlider.ActualWidth + 2 || p.Y < -2 || p.Y > SeekSlider.ActualHeight + 2))
+        {
+            HideSeekTip();
+            return;
+        }
         double frac = Math.Clamp(p.X / Math.Max(1, SeekSlider.ActualWidth), 0, 1);
         double t = frac * Vm.Duration;
         SeekTipText.Text = Fmt.Time(t);
         UpdateThumbnail(t);
         SeekTip.Visibility = Visibility.Visible;
+        if (!_tipWatchTimer.IsRunning) _tipWatchTimer.Start();
         SeekTip.UpdateLayout();
         var sliderPos = SeekSlider.TransformToVisual(this).TransformPoint(new Windows.Foundation.Point(p.X, 0));
         SeekTip.Margin = new Thickness(Math.Max(0, sliderPos.X - SeekTip.ActualWidth / 2), -(SeekTip.ActualHeight + 8), 0, 0);
@@ -355,5 +427,5 @@ public sealed partial class Osc : UserControl
         SeekThumb.Visibility = Visibility.Visible;
     }
 
-    private void SeekSlider_PointerExited(object sender, PointerRoutedEventArgs e) => SeekTip.Visibility = Visibility.Collapsed;
+    private void SeekSlider_PointerExited(object sender, PointerRoutedEventArgs e) => HideSeekTip();
 }
